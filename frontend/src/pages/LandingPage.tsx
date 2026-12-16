@@ -14,35 +14,43 @@ export function LandingPage() {
 
   return (
     <div className="min-h-screen overflow-hidden bg-[#f7f5ef] text-[#15382d]">
-      <header className="mx-auto flex max-w-7xl items-center justify-between px-5 py-6 lg:px-8">
-        <Logo />
+      <header className="sticky top-0 z-30 border-b border-[#e1e6dd]/80 bg-[#f7f5ef]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 lg:px-8">
+        <Link to="/" aria-label="PlatePulse home"><Logo /></Link>
         <nav className="hidden items-center gap-8 text-sm font-medium text-[#50675b] md:flex" aria-label="Landing navigation">
           <a href="#features" className="hover:text-[#15382d]">Platform</a>
           <a href="#principles" className="hover:text-[#15382d]">Principles</a>
-          <Link to="/app" className="hover:text-[#15382d]">Demo dashboard</Link>
+          <Link to="/demo" className="hover:text-[#15382d]">Demo dashboard</Link>
         </nav>
-        <Link to="/app" className="inline-flex min-h-11 items-center rounded-xl bg-[#173e31] px-5 text-sm font-semibold text-white hover:bg-[#225745]">
-          Explore demo
-        </Link>
+        <div className="flex items-center gap-2 sm:gap-3">
+          <Link to="/login" className="inline-flex min-h-10 items-center rounded-lg px-2 text-xs font-semibold text-[#385548] hover:bg-white sm:px-3 sm:text-sm">Sign in</Link>
+          <Link to="/register" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#173e31] px-3 text-xs font-semibold text-white shadow-sm hover:bg-[#225745] sm:px-4 sm:text-sm">
+            <span className="sm:hidden">Join</span><span className="hidden sm:inline">Create account</span><ArrowRight size={15} />
+          </Link>
+        </div>
+        </div>
       </header>
 
       <main>
-        <section className="mx-auto grid max-w-7xl items-center gap-14 px-5 py-16 lg:grid-cols-[1.05fr_.95fr] lg:px-8 lg:py-24">
+        <section className="mx-auto grid max-w-7xl items-center gap-14 overflow-x-clip px-5 py-16 lg:grid-cols-[1.05fr_.95fr] lg:px-8 lg:py-24">
           <motion.div initial={reducedMotion ? false : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.65 }}>
             <span className="inline-flex items-center gap-2 rounded-full border border-[#d6dfd2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4f755e]">
               <Sparkles size={14} /> Smarter food planning for campuses
             </span>
             <h1 className="mt-7 max-w-3xl text-5xl font-semibold leading-[1.03] tracking-[-0.045em] text-[#12372c] sm:text-6xl lg:text-7xl">
-              Predict demand.<br /><span className="text-[#5f984a]">Prevent waste.</span><br />Save food.
+              Plan thoughtfully.<br /><span className="text-[#5f984a]">Prevent waste.</span><br />Serve better.
             </h1>
             <p className="mt-7 max-w-xl text-lg leading-8 text-[#5d7167]">
               PlatePulse helps campus dining teams turn optional meal intentions into thoughtful preparation guides, leftover tracking, and safer surplus recovery.
             </p>
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-              <Link to="/app" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#b7f34a] px-6 text-sm font-semibold text-[#12382c] hover:bg-[#c5fa63]">
-                View demo dashboard <ArrowRight size={17} />
+              <Link to="/demo" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#b7f34a] px-6 text-sm font-semibold text-[#12382c] shadow-[0_8px_24px_rgba(80,125,67,.16)] hover:bg-[#c5fa63]">
+                Explore the demo <ArrowRight size={17} />
               </Link>
-              <a href="#features" className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#ced8d1] bg-white px-6 text-sm font-semibold text-[#173c31] hover:bg-[#f4f7f4]">
+              <Link to="/register" className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#ced8d1] bg-white px-6 text-sm font-semibold text-[#173c31] hover:bg-[#f4f7f4]">
+                Create account
+              </Link>
+              <a href="#features" className="inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-semibold text-[#456150] hover:bg-white/70">
                 See how it works
               </a>
             </div>
@@ -98,8 +106,8 @@ export function LandingPage() {
               <h2 className="mt-4 text-3xl font-semibold">Students indicate intentions. Dining teams plan with confidence.</h2>
               <p className="mt-4 leading-7 text-[#bad2c5]">No ordering, payment, or meal reservation. PlatePulse supports planning, leftovers, and safe surplus recovery.</p>
             </div>
-            <Link to="/app" className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-xl bg-[#b7f34a] px-6 text-sm font-semibold text-[#12382c] lg:mt-0">
-              Open demo <ArrowRight size={17} />
+            <Link to="/register" className="mt-8 inline-flex min-h-12 items-center gap-2 rounded-xl bg-[#b7f34a] px-6 text-sm font-semibold text-[#12382c] hover:bg-[#c5fa63] lg:mt-0">
+              Create an account <ArrowRight size={17} />
             </Link>
           </div>
         </section>

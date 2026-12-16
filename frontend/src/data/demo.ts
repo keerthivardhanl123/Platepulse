@@ -7,9 +7,10 @@ export type DemandPoint = {
 export type Kpi = {
   label: string
   value: number
-  suffix?: string
-  change: string
-  intent: 'positive' | 'neutral'
+  unit: string
+  period: string
+  trend: string
+  direction: 'up' | 'steady'
 }
 
 export const demoDemand: DemandPoint[] = [
@@ -28,10 +29,10 @@ export const demoRecovery = [
 ]
 
 export const demoKpis: Kpi[] = [
-  { label: 'Meal intentions', value: 486, change: '+12% this week', intent: 'positive' },
-  { label: 'Preparation guide', value: 512, change: 'Illustrative quantity', intent: 'neutral' },
-  { label: 'Food saved', value: 76, suffix: 'kg', change: '+18 kg this week', intent: 'positive' },
-  { label: 'Surplus recovered', value: 68, suffix: '%', change: 'Demo recovery rate', intent: 'positive' },
+  { label: 'Meal intentions', value: 486, unit: 'meals', period: 'This demo week', trend: '+12% vs prior demo week', direction: 'up' },
+  { label: 'Preparation guide', value: 512, unit: 'meals', period: 'Today · lunch window', trend: '26 above demo intentions', direction: 'up' },
+  { label: 'Food saved', value: 76, unit: 'kg', period: 'This demo week', trend: '+18 kg vs prior demo week', direction: 'up' },
+  { label: 'Surplus recovered', value: 68, unit: '%', period: 'Illustrative sample', trend: 'Share of demo surplus', direction: 'steady' },
 ]
 
 export const demoActivity = [

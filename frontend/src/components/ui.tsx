@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { motion } from 'motion/react'
+import { motion, useReducedMotion } from 'motion/react'
+import { ArrowUpRight, Minus } from 'lucide-react'
 import type { Kpi } from '../data/demo'
 
 type CardProps = {
@@ -35,11 +36,13 @@ export function Badge({ children }: { children: ReactNode }) {
 }
 
 export function AnimatedCounter({ value, suffix = '' }: { value: number; suffix?: string }) {
+  const reduceMotion = useReducedMotion()
+
   return (
     <motion.span
-      initial={{ opacity: 0, y: 8 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45 }}
+      transition={{ duration: reduceMotion ? 0 : 0.45 }}
     >
       {value.toLocaleString()}
       {suffix}
@@ -48,19 +51,25 @@ export function AnimatedCounter({ value, suffix = '' }: { value: number; suffix?
 }
 
 export function KpiCard({ kpi, delay }: { kpi: Kpi; delay: number }) {
+  const reduceMotion = useReducedMotion()
+  const TrendIcon = kpi.direction === 'up' ? ArrowUpRight : Minus
+
   return (
     <motion.div
-      initial={{ opacity: 0, y: 12 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay, duration: 0.4 }}
+      transition={{ delay: reduceMotion ? 0 : delay, duration: reduceMotion ? 0 : 0.4 }}
     >
-      <Card className="p-5">
+      <Card className="h-full p-5">
         <p className="text-sm font-medium text-[#62756b]">{kpi.label}</p>
-        <p className="mt-3 text-3xl font-semibold tracking-tight text-[#153a2d]">
-          <AnimatedCounter value={kpi.value} suffix={kpi.suffix} />
+        <p className="mt-3 flex flex-wrap items-baseline gap-x-2 text-3xl font-semibold tracking-tight text-[#153a2d]">
+          <AnimatedCounter value={kpi.value} />
+          <span className="text-base font-medium text-[#62756b]">{kpi.unit}</span>
         </p>
-        <p className={`mt-2 text-xs font-medium ${kpi.intent === 'positive' ? 'text-[#4f7d43]' : 'text-[#75877d]'}`}>
-          {kpi.change}
+        <p className="mt-1 text-xs text-[#71837a]">{kpi.period}</p>
+        <p className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#4f7d43]">
+          <TrendIcon size={14} aria-hidden="true" />
+          {kpi.trend}
         </p>
       </Card>
     </motion.div>
