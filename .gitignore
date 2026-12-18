@@ -9,6 +9,8 @@ dist/
 build/
 *.db
 *.sqlite3
+backend/backups/
+.pgpass
 .pytest_cache/
 .mypy_cache/
 .coverage

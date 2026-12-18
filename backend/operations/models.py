@@ -7,7 +7,7 @@ from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
 
-from accounts.models import Campus
+from accounts.models import Campus, NGOProfile
 
 
 class MealSession(models.Model):
@@ -146,6 +146,240 @@ class MenuItem(models.Model):
 
     def __str__(self) -> str:
         return f"{self.name} ({self.campus.code})"
+
+
+class SurplusFoodOffer(models.Model):
+    class Status(models.TextChoices):
+        DRAFT = "DRAFT", "Draft"
+        PENDING_APPROVAL = "PENDING_APPROVAL", "Pending approval"
+        AVAILABLE = "AVAILABLE", "Available"
+        CLAIMED = "CLAIMED", "Claimed"
+        COLLECTION_SCHEDULED = "COLLECTION_SCHEDULED", "Collection scheduled"
+        COLLECTED = "COLLECTED", "Collected"
+        HANDED_OVER = "HANDED_OVER", "Handed over"
+        REJECTED = "REJECTED", "Rejected"
+        EXPIRED = "EXPIRED", "Expired"
+        CANCELLED = "CANCELLED", "Cancelled"
+
+    campus = models.ForeignKey(Campus, on_delete=models.PROTECT, related_name="surplus_food_offers")
+    meal_session = models.ForeignKey(
+        MealSession,
+        blank=True,
+        null=True,
+        on_delete=models.PROTECT,
+        related_name="surplus_food_offers",
+    )
+    menu_item = models.ForeignKey(
+        MenuItem,
+        blank=True,
+        null=True,
+        on_delete=models.PROTECT,
+        related_name="surplus_food_offers",
+    )
+    food_item = models.CharField(max_length=160)
+    quantity_kg = models.DecimalField(max_digits=12, decimal_places=3)
+    prepared_at = models.DateTimeField()
+    available_at = models.DateTimeField()
+    collection_deadline = models.DateTimeField()
+    packaging_details = models.TextField(blank=True)
+    holding_information = models.TextField(blank=True)
+    status = models.CharField(max_length=24, choices=Status.choices, default=Status.DRAFT)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="created_surplus_food_offers",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["collection_deadline", "-created_at"]
+        indexes = [
+            models.Index(fields=["campus", "status"], name="offer_campus_status_idx"),
+            models.Index(fields=["campus", "collection_deadline"], name="offer_campus_deadline_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(quantity_kg__gt=Decimal("0")),
+                name="offer_quantity_positive",
+            ),
+            models.CheckConstraint(
+                condition=Q(
+                    status__in=[
+                        "DRAFT",
+                        "PENDING_APPROVAL",
+                        "AVAILABLE",
+                        "CLAIMED",
+                        "COLLECTION_SCHEDULED",
+                        "COLLECTED",
+                        "HANDED_OVER",
+                        "REJECTED",
+                        "EXPIRED",
+                        "CANCELLED",
+                    ]
+                ),
+                name="offer_status_valid",
+            ),
+        ]
+
+    def clean(self):
+        errors = {}
+        self.food_item = self.food_item.strip()
+        if not self.food_item:
+            errors["food_item"] = "A food item name is required."
+        if self.quantity_kg is not None and self.quantity_kg <= Decimal("0"):
+            errors["quantity_kg"] = "Quantity must be greater than zero."
+        if self.prepared_at and self.available_at and self.prepared_at > self.available_at:
+            errors["prepared_at"] = "Preparation time cannot be after availability time."
+        if self.available_at and self.collection_deadline and self.collection_deadline < self.available_at:
+            errors["collection_deadline"] = "Collection deadline cannot be before availability."
+        if self.meal_session_id and self.meal_session.campus_id != self.campus_id:
+            errors["meal_session"] = "The meal session must belong to this campus."
+        if self.menu_item_id and self.menu_item.campus_id != self.campus_id:
+            errors["menu_item"] = "The menu item must belong to this campus."
+        if self.created_by_id:
+            if self.created_by.campus_id != self.campus_id:
+                errors["created_by"] = "The offer creator must belong to this campus."
+            if self.created_by.role not in (
+                self.created_by.Role.KITCHEN_STAFF,
+                self.created_by.Role.CAMPUS_ADMIN,
+            ):
+                errors["created_by"] = "Only kitchen staff or campus admins can create offers."
+        if errors:
+            raise ValidationError(errors)
+
+
+class FoodSafetyReview(models.Model):
+    class Decision(models.TextChoices):
+        APPROVED = "APPROVED", "Approved"
+        REJECTED = "REJECTED", "Rejected"
+        FLAGGED = "FLAGGED", "Flagged"
+
+    offer = models.OneToOneField(
+        SurplusFoodOffer,
+        on_delete=models.PROTECT,
+        related_name="safety_review",
+    )
+    food_identified = models.BooleanField(default=False)
+    allergen_information_available = models.BooleanField(default=False)
+    package_integrity_checked = models.BooleanField(default=False)
+    contamination_risk_reviewed = models.BooleanField(default=False)
+    human_reviewer_notes = models.TextField(blank=True)
+    preparation_information = models.TextField(blank=True)
+    holding_information = models.TextField(blank=True)
+    decision = models.CharField(max_length=12, choices=Decision.choices)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="reviewed_food_safety",
+    )
+    reviewed_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["decision", "reviewed_at"], name="safety_decision_time_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(decision__in=["APPROVED", "REJECTED", "FLAGGED"]),
+                name="safety_decision_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    ~Q(decision="APPROVED")
+                    | (
+                        Q(food_identified=True)
+                        & Q(allergen_information_available=True)
+                        & Q(package_integrity_checked=True)
+                        & Q(contamination_risk_reviewed=True)
+                    )
+                ),
+                name="approved_safety_requires_checks",
+            ),
+        ]
+
+    def clean(self):
+        errors = {}
+        if self.reviewed_by_id:
+            if self.reviewed_by.campus_id != self.offer.campus_id:
+                errors["reviewed_by"] = "The reviewer must belong to this campus."
+            if self.reviewed_by.role not in (
+                self.reviewed_by.Role.KITCHEN_STAFF,
+                self.reviewed_by.Role.CAMPUS_ADMIN,
+            ):
+                errors["reviewed_by"] = "Only authorized kitchen or campus staff can review food safety."
+        if self.reviewed_at and timezone.is_aware(self.reviewed_at) and self.reviewed_at > timezone.now():
+            errors["reviewed_at"] = "Review timestamp cannot be in the future."
+        if errors:
+            raise ValidationError(errors)
+
+
+class SurplusFoodClaim(models.Model):
+    offer = models.OneToOneField(
+        SurplusFoodOffer,
+        on_delete=models.PROTECT,
+        related_name="claim",
+    )
+    ngo_profile = models.ForeignKey(
+        NGOProfile,
+        on_delete=models.PROTECT,
+        related_name="surplus_food_claims",
+    )
+    claimed_at = models.DateTimeField(auto_now_add=True)
+    claimed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="surplus_food_claims",
+    )
+    collection_scheduled_at = models.DateTimeField(blank=True, null=True)
+    collection_contact_name = models.CharField(max_length=150, blank=True)
+    collection_contact_phone = models.CharField(max_length=40, blank=True)
+    collection_confirmed_at = models.DateTimeField(blank=True, null=True)
+    collection_confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        null=True,
+        on_delete=models.PROTECT,
+        related_name="confirmed_surplus_collections",
+    )
+    handover_confirmed_at = models.DateTimeField(blank=True, null=True)
+    handover_confirmed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        blank=True,
+        null=True,
+        on_delete=models.PROTECT,
+        related_name="confirmed_surplus_handovers",
+    )
+
+    class Meta:
+        ordering = ["-claimed_at"]
+        indexes = [
+            models.Index(fields=["ngo_profile", "claimed_at"], name="claim_ngo_time_idx"),
+        ]
+
+
+class SurplusFoodStatusHistory(models.Model):
+    offer = models.ForeignKey(
+        SurplusFoodOffer,
+        on_delete=models.PROTECT,
+        related_name="status_history",
+    )
+    previous_status = models.CharField(max_length=24, blank=True)
+    new_status = models.CharField(max_length=24)
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="surplus_status_actions",
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["offer", "created_at"], name="offer_history_time_idx"),
+        ]
 
 
 class KitchenRecord(models.Model):

@@ -38,3 +38,28 @@ class IsStudent(BasePermission):
 
     def has_permission(self, request, view) -> bool:
         return request.user.role == User.Role.STUDENT
+
+
+class IsNgoPartner(BasePermission):
+    message = "A verified NGO partner account is required."
+
+    def has_permission(self, request, view) -> bool:
+        user = request.user
+        profile = getattr(user, "ngo_profile", None)
+        return bool(
+            user.is_authenticated
+            and user.role == User.Role.NGO_PARTNER
+            and profile
+            and profile.verification_status == profile.VerificationStatus.VERIFIED
+        )
+
+
+class IsCampusAdmin(BasePermission):
+    message = "A campus administrator account is required."
+
+    def has_permission(self, request, view) -> bool:
+        return bool(
+            request.user.is_authenticated
+            and request.user.role == User.Role.CAMPUS_ADMIN
+            and request.user.campus_id
+        )

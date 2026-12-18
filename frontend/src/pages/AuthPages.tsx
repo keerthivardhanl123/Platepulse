@@ -227,7 +227,81 @@ export function RegisterPage() {
       <p className="mt-7 text-center text-sm text-[#687b70]">
         Already have an account? <Link to="/login" className="font-semibold text-[#477344] hover:text-[#173e31]">Sign in</Link>
       </p>
+      <p className="mt-3 text-center text-sm text-[#687b70]">
+        Representing an NGO? <Link to="/ngo/register" className="font-semibold text-[#477344] hover:text-[#173e31]">Register as a partner</Link>
+      </p>
       <p className="mt-5 text-center text-xs leading-5 text-[#7a897f]">Self-registration creates a standard account; campus privileges are not assigned automatically.</p>
+    </AuthLayout>
+  )
+}
+
+export function NgoRegisterPage() {
+  const navigate = useNavigate()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [organizationName, setOrganizationName] = useState('')
+  const [registrationNumber, setRegistrationNumber] = useState('')
+  const [contactName, setContactName] = useState('')
+  const [contactEmail, setContactEmail] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [serviceCities, setServiceCities] = useState('')
+  const [serviceLocations, setServiceLocations] = useState('')
+  const [error, setError] = useState<unknown>(null)
+  const [pending, setPending] = useState(false)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError(null)
+    if (password !== confirmPassword) {
+      setError(new Error('Your passwords do not match.'))
+      return
+    }
+    setPending(true)
+    try {
+      await authPost<{ message: string }>('/api/auth/ngo/register/', {
+        name,
+        email,
+        password,
+        organizationName,
+        registrationNumber,
+        contactName,
+        contactEmail,
+        contactPhone,
+        serviceCities,
+        serviceLocations,
+      })
+      navigate('/login', {
+        replace: true,
+        state: { message: 'NGO registration submitted. An administrator must verify and activate the account.' },
+      })
+    } catch (requestError) {
+      setError(requestError)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <AuthLayout>
+      <PageTitle eyebrow="NGO partner access" title="Register a recovery partner" description="Submit organization details for campus administrator verification." />
+      {error instanceof Error && <FormAlert>{error.message}</FormAlert>}
+      <form onSubmit={submit} className="mt-6 grid gap-4 sm:grid-cols-2">
+        <input aria-label="Account holder name" className={inputClass} required value={name} onChange={(event) => setName(event.target.value)} placeholder="Account holder name" />
+        <input aria-label="Account email" type="email" className={inputClass} required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Account email" />
+        <input aria-label="Organization name" className={inputClass} required value={organizationName} onChange={(event) => setOrganizationName(event.target.value)} placeholder="Organization name" />
+        <input aria-label="Registration number" className={inputClass} value={registrationNumber} onChange={(event) => setRegistrationNumber(event.target.value)} placeholder="Registration number (optional)" />
+        <input aria-label="Contact name" className={inputClass} required value={contactName} onChange={(event) => setContactName(event.target.value)} placeholder="Contact name" />
+        <input aria-label="Contact email" type="email" className={inputClass} required value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} placeholder="Contact email" />
+        <input aria-label="Contact phone" className={inputClass} required value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} placeholder="Contact phone" />
+        <input aria-label="Service cities" className={inputClass} required value={serviceCities} onChange={(event) => setServiceCities(event.target.value)} placeholder="Service cities" />
+        <input aria-label="Password" type="password" minLength={8} className={`${inputClass} sm:col-span-1`} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Create password" />
+        <input aria-label="Confirm password" type="password" minLength={8} className={`${inputClass} sm:col-span-1`} required value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Confirm password" />
+        <textarea aria-label="Service locations" className="min-h-24 rounded-xl border border-[#d6ded7] bg-white px-4 py-3 text-sm sm:col-span-2" required value={serviceLocations} onChange={(event) => setServiceLocations(event.target.value)} placeholder="Collection areas and service locations" />
+        <div className="sm:col-span-2"><SubmitButton pending={pending}>Submit NGO registration</SubmitButton></div>
+      </form>
+      <p className="mt-6 text-center text-sm text-[#687b70]">Already registered? <Link to="/login" className="font-semibold text-[#477344]">Sign in</Link></p>
     </AuthLayout>
   )
 }
@@ -262,7 +336,7 @@ export function ForgotPasswordPage() {
       </div>
       <form onSubmit={submit} className="mt-6 space-y-5">
         <div>
-          <label htmlFor="email" className="text-sm font-semibold text-[#29483a]">Account email</label>
+          <label htmlFor="email" className="text-sm font-semibold text-[#29482a]">Account email</label>
           <input id="email" name="email" type="email" autoComplete="email" required value={email} onChange={(event) => { setEmail(event.target.value); setMessage('') }} aria-invalid={error instanceof ApiError && Boolean(error.errors?.email?.length)} className={inputClass} placeholder="you@campus.edu" />
           <ApiFieldError error={error} field="email" />
         </div>

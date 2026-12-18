@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import Campus, User
+from .models import Campus, NGOProfile, User
 
 
 @admin.register(Campus)
@@ -10,6 +10,19 @@ class CampusAdmin(admin.ModelAdmin):
     list_display = ["name", "code", "is_active"]
     list_filter = ["is_active"]
     search_fields = ["name", "code"]
+
+
+@admin.register(NGOProfile)
+class NGOProfileAdmin(admin.ModelAdmin):
+    list_display = [
+        "organization_name",
+        "contact_email",
+        "verification_status",
+        "verified_at",
+    ]
+    list_filter = ["verification_status"]
+    search_fields = ["organization_name", "contact_name", "contact_email", "registration_number"]
+    filter_horizontal = ["campuses"]
 
 
 class EmailUserCreationForm(UserCreationForm):

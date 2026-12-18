@@ -3,9 +3,12 @@ from secrets import token_urlsafe
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
+from dotenv import load_dotenv
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BASE_DIR / ".env")
+load_dotenv(BASE_DIR.parent / ".env")
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() == "true"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
@@ -70,12 +73,53 @@ TEMPLATES = [
 WSGI_APPLICATION = "platepulse.wsgi.application"
 ASGI_APPLICATION = "platepulse.asgi.application"
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.environ.get("DJANGO_DB_PATH", BASE_DIR / "db.sqlite3"),
+DATABASE_ENGINE = os.environ.get("DJANGO_DB_ENGINE", "sqlite").strip().lower()
+if DATABASE_ENGINE in ("postgresql", "postgres", "django.db.backends.postgresql"):
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.environ.get("DJANGO_DB_NAME", ""),
+            "USER": os.environ.get("DJANGO_DB_USER", ""),
+            "PASSWORD": os.environ.get("DJANGO_DB_PASSWORD", ""),
+            "HOST": os.environ.get("DJANGO_DB_HOST", ""),
+            "PORT": os.environ.get("DJANGO_DB_PORT", "5432"),
+            "CONN_MAX_AGE": int(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "60")),
+            "CONN_HEALTH_CHECKS": os.environ.get(
+                "DJANGO_DB_CONN_HEALTH_CHECKS",
+                "true",
+            ).lower() == "true",
+            "TEST": {
+                "NAME": os.environ.get("DJANGO_DB_TEST_NAME", "test_platepulse"),
+                "USER": os.environ.get("DJANGO_DB_TEST_USER") or None,
+                "PASSWORD": os.environ.get("DJANGO_DB_TEST_PASSWORD") or None,
+            },
+            "OPTIONS": {
+                "sslmode": os.environ.get(
+                    "DJANGO_DB_SSLMODE",
+                    "prefer" if DEBUG else "require",
+                ),
+            },
+        }
     }
-}
+    if not DATABASES["default"]["NAME"]:
+        raise ImproperlyConfigured("DJANGO_DB_NAME must be configured when PostgreSQL is selected.")
+elif DATABASE_ENGINE in ("sqlite", "sqlite3", "django.db.backends.sqlite3"):
+    sqlite_path = os.environ.get("DJANGO_DB_PATH")
+    resolved_sqlite_path = (
+        (BASE_DIR / sqlite_path).resolve()
+        if sqlite_path and not Path(sqlite_path).is_absolute()
+        else Path(sqlite_path).resolve() if sqlite_path else BASE_DIR / "db.sqlite3"
+    )
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": resolved_sqlite_path,
+        }
+    }
+else:
+    raise ImproperlyConfigured(
+        "DJANGO_DB_ENGINE must be 'sqlite' or 'postgresql'."
+    )
 
 AUTH_USER_MODEL = "accounts.User"
 AUTH_PASSWORD_VALIDATORS = [

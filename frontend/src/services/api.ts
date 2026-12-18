@@ -231,6 +231,51 @@ export type WasteRecord = {
   plate_waste_kg: string
 }
 
+export type SurplusFoodOffer = {
+  id: number
+  campus_id: number
+  meal_session: number | null
+  menu_item: number | null
+  food_item: string
+  quantity_kg: string
+  prepared_at: string
+  available_at: string
+  collection_deadline: string
+  packaging_details: string
+  holding_information: string
+  status: 'DRAFT' | 'PENDING_APPROVAL' | 'AVAILABLE' | 'CLAIMED' | 'COLLECTION_SCHEDULED' | 'COLLECTED' | 'HANDED_OVER' | 'REJECTED' | 'EXPIRED' | 'CANCELLED'
+  created_at: string
+  updated_at: string
+  claim?: {
+    id: number
+    ngoOrganizationName: string
+    claimedAt: string
+    collectionScheduledAt: string | null
+    collectionContactName: string
+    collectionContactPhone: string
+    collectionConfirmedAt: string | null
+    handoverConfirmedAt: string | null
+  } | null
+  safetyReview?: unknown
+  statusHistory?: unknown[]
+}
+
+export type NgoProfile = {
+  id: number
+  organizationName: string
+  registrationNumber: string
+  contactName: string
+  contactEmail: string
+  contactPhone: string
+  serviceCities: string
+  serviceLocations: string
+  verificationStatus: 'pending' | 'verified' | 'rejected' | 'suspended'
+  campusIds: number[]
+  verifiedAt: string | null
+  rejectionReason: string
+  accountActive: boolean
+}
+
 export const operationsApi = {
   meals: {
     list: () => apiGet<MealSession[]>('/api/v1/meals/'),
@@ -261,6 +306,24 @@ export const operationsApi = {
     list: () => apiGet<WasteRecord[]>('/api/v1/kitchen/waste/'),
     create: (payload: Record<string, unknown>) => apiPost<WasteRecord>('/api/v1/kitchen/waste/', payload),
     update: (id: number, payload: Record<string, unknown>) => apiPatch<WasteRecord>(`/api/v1/kitchen/waste/${id}/`, payload),
+  },
+  surplusOffers: {
+    list: () => apiGet<SurplusFoodOffer[]>('/api/v1/surplus-offers/'),
+    create: (payload: Record<string, unknown>) => apiPost<SurplusFoodOffer>('/api/v1/surplus-offers/', payload),
+    update: (id: number, payload: Record<string, unknown>) => apiPatch<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/`, payload),
+    submit: (id: number) => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/submit/`, {}),
+    review: (id: number, payload: Record<string, unknown>) => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/review/`, payload),
+    claim: (id: number) => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/claim/`, {}),
+    decline: (id: number, note = '') => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/decline/`, { note }),
+    schedule: (id: number, payload: Record<string, unknown>) => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/schedule/`, payload),
+    collect: (id: number) => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/collect/`, {}),
+    handover: (id: number) => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/handover/`, {}),
+    cancel: (id: number, note = '') => apiPost<SurplusFoodOffer>(`/api/v1/surplus-offers/${id}/cancel/`, { note }),
+  },
+  ngos: {
+    list: () => apiGet<{ profiles: NgoProfile[] }>('/api/v1/ngos/'),
+    approve: (id: number, campusIds: number[]) => apiPost<{ profile: NgoProfile }>(`/api/v1/ngos/${id}/approve/`, { campusIds }),
+    reject: (id: number, reason: string) => apiPost<{ profile: NgoProfile }>(`/api/v1/ngos/${id}/reject/`, { reason }),
   },
 }
 

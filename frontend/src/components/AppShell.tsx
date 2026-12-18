@@ -12,6 +12,7 @@ import {
   Settings,
   UtensilsCrossed,
   X,
+  HandHeart,
 } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
@@ -42,6 +43,7 @@ export function AppShell({ demo = false }: { demo?: boolean }) {
     { to: `${basePath}/planning`, label: 'Demand planning', icon: BarChart3 },
     ...(!demo && user?.role === 'student' ? [] : [{ to: `${basePath}/leftovers`, label: 'Kitchen operations', icon: UtensilsCrossed }]),
     { to: `${basePath}/intentions`, label: 'Meal intentions', icon: ClipboardCheck },
+    ...(!demo && user?.role === 'student' ? [] : [{ to: `${basePath}/recovery`, label: user?.role === 'ngo_partner' ? 'NGO recovery' : 'Surplus recovery', icon: HandHeart }]),
     { to: `${basePath}/settings`, label: 'Settings', icon: Settings },
   ]
 

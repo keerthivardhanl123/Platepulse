@@ -4,7 +4,7 @@ export type AuthUser = {
   id: number
   name: string
   email: string
-  role: 'student' | 'kitchen_staff' | 'campus_admin'
+  role: 'student' | 'kitchen_staff' | 'campus_admin' | 'ngo_partner'
   campus: { id: number; name: string; code: string } | null
 }
 

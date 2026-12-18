@@ -18,6 +18,159 @@ Set-Location frontend
 npm.cmd run dev
 ```
 
+## PostgreSQL configuration
+
+The default database remains SQLite. PostgreSQL is selected only by setting `DJANGO_DB_ENGINE=postgresql`.
+Create a backend-only `.env` from `backend/.env.example` or set the variables in the process environment.
+Never commit `.env` or database passwords.
+
+Example PostgreSQL variables:
+
+```dotenv
+DJANGO_DB_ENGINE=postgresql
+DJANGO_DB_NAME=platepulse
+DJANGO_DB_USER=platepulse_app
+DJANGO_DB_PASSWORD=replace-with-a-secret
+DJANGO_DB_HOST=127.0.0.1
+DJANGO_DB_PORT=5432
+DJANGO_DB_SSLMODE=prefer
+DJANGO_DB_CONN_MAX_AGE=60
+DJANGO_DB_CONN_HEALTH_CHECKS=true
+```
+
+PostgreSQL installation and the local/hosted database service are not required to develop with the SQLite fallback.
+On Windows, PostgreSQL 17 can be installed with:
+
+```powershell
+winget install --exact --id PostgreSQL.PostgreSQL.17
+```
+
+For PostgreSQL, use the official `psycopg[binary]` driver and create a dedicated application login:
+
+```sql
+CREATE USER platepulse_app WITH PASSWORD 'replace-with-a-secret';
+CREATE DATABASE platepulse OWNER platepulse_app;
+GRANT ALL PRIVILEGES ON DATABASE platepulse TO platepulse_app;
+```
+
+The application user is not a superuser and must not own or manage PostgreSQL roles.
+Use `DJANGO_DB_SSLMODE=require` for hosted or internet-accessible PostgreSQL; use `prefer` only for local development.
+
+Django tests require a separate, non-superuser role with `CREATEDB` permission. Add test-only credentials to the backend `.env`:
+
+```dotenv
+DJANGO_DB_TEST_NAME=test_platepulse
+DJANGO_DB_TEST_USER=platepulse_test
+DJANGO_DB_TEST_PASSWORD=replace-with-a-test-only-secret
+```
+
+Create the test role without application privileges:
+
+```sql
+CREATE ROLE platepulse_test LOGIN CREATEDB NOSUPERUSER NOCREATEROLE;
+ALTER ROLE platepulse_test PASSWORD 'replace-with-a-test-only-secret';
+```
+
+Verify the selected database and migrations:
+
+```powershell
+.\.venv\Scripts\python.exe backend\manage.py dbshell
+.\.venv\Scripts\python.exe backend\manage.py check
+.\.venv\Scripts\python.exe backend\manage.py makemigrations --check --dry-run
+.\.venv\Scripts\python.exe backend\manage.py migrate --plan
+```
+
+### SQLite to PostgreSQL migration
+
+Before a migration, verify the source database and create a consistent backup:
+
+```powershell
+Copy-Item backend\db.sqlite3 "backend\backups\db.sqlite3.$((Get-Date -Format yyyyMMdd-HHmmss)).bak"
+```
+
+The repository includes a backup/export helper:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File backend\scripts\migrate_sqlite_to_postgresql.ps1 `
+  -Python (Resolve-Path .\.venv\Scripts\python.exe)
+```
+
+It creates a timestamped SQLite backup and exports `accounts` and `operations` data. It does not modify PostgreSQL during this export-only run.
+After reviewing PostgreSQL connectivity and migrations, run the load step explicitly:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File backend\scripts\migrate_sqlite_to_postgresql.ps1 `
+  -Python (Resolve-Path .\.venv\Scripts\python.exe) `
+  -LoadIntoPostgresql
+```
+
+The load step performs `migrate --noinput` and `loaddata` only. Do not run it against a database that already contains duplicate application records.
+
+For a manual migration:
+
+```powershell
+.\.venv\Scripts\python.exe backend\manage.py dumpdata accounts operations --natural-foreign --natural-primary --indent 2 --output backend\backups\platepulse-data.json
+# Set DJANGO_DB_ENGINE=postgresql and all DJANGO_DB_* variables before the next commands.
+.\.venv\Scripts\python.exe backend\manage.py migrate --noinput
+.\.venv\Scripts\python.exe backend\manage.py loaddata backend\backups\platepulse-data.json
+```
+
+Verify the migration by running counts and application tests while PostgreSQL is selected.
+Keep the SQLite backup and JSON export until row counts and application behavior have been verified.
+
+### Backup and recovery
+
+For SQLite:
+
+```powershell
+$stamp=Get-Date -Format "yyyyMMdd-HHmmss"
+Copy-Item backend\db.sqlite3 "backend\backups\db.sqlite3.$stamp.bak"
+Get-FileHash "backend\backups\db.sqlite3.$stamp.bak" -Algorithm SHA256
+```
+
+For PostgreSQL:
+
+```powershell
+pg_dump --format=custom --file="backend\backups\platepulse.$((Get-Date -Format yyyyMMdd-HHmmss)).dump" platepulse
+pg_restore --clean --if-exists --dbname=platepulse backend\backups\platepulse.dump
+```
+
+Keep PostgreSQL backups in a protected location outside the repository for recovery in case the local workspace or Git data is lost.
+
+## NGO partner and surplus recovery APIs
+
+The recovery milestone uses dedicated role and profile models:
+
+- `ngo_partner` users require a campus administrator approval before login activation.
+- NGO profiles contain organization, contact, service-area, verification, and campus-assignment data.
+- Campus administrators approve or reject profiles at `/api/v1/ngos/`.
+- NGO registration is available at `POST /api/auth/ngo/register/`.
+- Surplus offers are available at `/api/v1/surplus-offers/`.
+
+Recovery actions use explicit endpoints:
+
+- `POST /api/v1/surplus-offers/<id>/submit/`
+- `POST /api/v1/surplus-offers/<id>/review/`
+- `POST /api/v1/surplus-offers/<id>/claim/`
+- `POST /api/v1/surplus-offers/<id>/decline/`
+- `POST /api/v1/surplus-offers/<id>/schedule/`
+- `POST /api/v1/surplus-offers/<id>/collect/`
+- `POST /api/v1/surplus-offers/<id>/handover/`
+- `POST /api/v1/surplus-offers/<id>/cancel/`
+
+Offers move through `DRAFT`, `PENDING_APPROVAL`, `AVAILABLE`, `CLAIMED`, `COLLECTION_SCHEDULED`, `COLLECTED`, `HANDED_OVER`, `REJECTED`, `EXPIRED`, and `CANCELLED`.
+Every state change is recorded in `SurplusFoodStatusHistory`.
+
+Safety approvals are human-operated reviews with structured checkboxes and reviewer information.
+PlatePulse does not invent or certify regulatory temperature or holding limits and does not use AI to approve food.
+The approved safety decision requires all four human checklist confirmations at both serializer and database levels.
+
+Apply the recovery migration:
+
+```powershell
+.\.venv\Scripts\python.exe backend\manage.py migrate --noinput
+```
+
 The versioned API uses Django REST Framework with the existing session authentication and CSRF protection. Create campuses and assign a campus and role to each account in Django admin (`/admin/`); self-registration remains a standard student account and cannot assign itself a campus or privileged role. Operational APIs do not create sample records.
 
 ### Operational API

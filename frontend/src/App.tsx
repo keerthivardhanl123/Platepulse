@@ -9,6 +9,8 @@ const DemandPlanningPage = lazy(() => import('./pages/DemandPlanningPage').then(
 const IntentionsPage = lazy(() => import('./pages/IntentionsPage').then((module) => ({ default: module.IntentionsPage })))
 const LeftoversPage = lazy(() => import('./pages/LeftoversPage').then((module) => ({ default: module.LeftoversPage })))
 const SettingsPage = lazy(() => import('./pages/SettingsPage').then((module) => ({ default: module.SettingsPage })))
+const RecoveryPage = lazy(() => import('./pages/RecoveryPage').then((module) => ({ default: module.RecoveryPage })))
+const NgoRegisterPage = lazy(() => import('./pages/AuthPages').then((module) => ({ default: module.NgoRegisterPage })))
 const LoginPage = lazy(() => import('./pages/AuthPages').then((module) => ({ default: module.LoginPage })))
 const RegisterPage = lazy(() => import('./pages/AuthPages').then((module) => ({ default: module.RegisterPage })))
 const ForgotPasswordPage = lazy(() => import('./pages/AuthPages').then((module) => ({ default: module.ForgotPasswordPage })))
@@ -27,12 +29,14 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password/:uid/:token" element={<ResetPasswordPage />} />
+        <Route path="/ngo/register" element={<NgoRegisterPage />} />
         <Route path="/app" element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
           <Route index element={<DashboardPage />} />
           <Route path="planning" element={<DemandPlanningPage />} />
           <Route path="leftovers" element={<LeftoversPage />} />
           <Route path="intentions" element={<IntentionsPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="recovery" element={<RecoveryPage />} />
         </Route>
         <Route path="/demo" element={<AppShell demo />}>
           <Route index element={<DashboardPage />} />
@@ -40,6 +44,7 @@ export default function App() {
           <Route path="leftovers" element={<LeftoversPage />} />
           <Route path="intentions" element={<IntentionsPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="recovery" element={<RecoveryPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

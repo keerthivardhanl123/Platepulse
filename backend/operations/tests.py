@@ -1,18 +1,24 @@
 from datetime import timedelta
 from decimal import Decimal
+import threading
 
-from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.db import close_old_connections, connections, IntegrityError, transaction
+from django.test import TestCase, TransactionTestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
+from rest_framework.exceptions import ValidationError
 
-from accounts.models import Campus, User
+from . import services
+
+from accounts.models import Campus, NGOProfile, User
 
 from .models import (
     FoodProductionRecord,
     MealIntention,
     MealSession,
     MenuItem,
+    SurplusFoodOffer,
+    FoodSafetyReview,
 )
 
 
@@ -33,6 +39,8 @@ class OperationsApiTests(TestCase):
             created_by=self.kitchen_staff,
         )
         self.client = APIClient(enforce_csrf_checks=True)
+        csrf = self.client.get("/api/auth/csrf/")
+        self.client.credentials(HTTP_X_CSRFTOKEN=csrf.json()["csrfToken"])
 
     @staticmethod
     def create_user(email: str, campus: Campus, role: str) -> User:
@@ -459,3 +467,376 @@ class OperationsApiTests(TestCase):
             format="json",
         )
         self.assertEqual(isolated.status_code, 404)
+
+
+class NGORecoveryApiTests(TestCase):
+    def setUp(self) -> None:
+        self.campus = Campus.objects.create(name="Recovery Campus", code="recovery")
+        self.other_campus = Campus.objects.create(name="Other Recovery Campus", code="recovery-other")
+        self.kitchen = User.objects.create_user(
+            email="recovery.kitchen@example.com",
+            password="A-valid-demo-passphrase-42",
+            campus=self.campus,
+            role=User.Role.KITCHEN_STAFF,
+        )
+        self.admin = User.objects.create_user(
+            email="recovery.admin@example.com",
+            password="A-valid-demo-passphrase-42",
+            campus=self.campus,
+            role=User.Role.CAMPUS_ADMIN,
+        )
+        self.ngo_user = User.objects.create_user(
+            email="ngo@example.com",
+            password="A-valid-demo-passphrase-42",
+            role=User.Role.NGO_PARTNER,
+            is_active=True,
+        )
+        self.ngo_profile = NGOProfile.objects.create(
+            user=self.ngo_user,
+            organization_name="Community Recovery NGO",
+            contact_name="Ngo Contact",
+            contact_email="ngo@example.com",
+            contact_phone="+91 9000000000",
+            service_cities="Test City",
+            service_locations="Central collection area",
+            verification_status=NGOProfile.VerificationStatus.VERIFIED,
+        )
+        self.ngo_profile.campuses.add(self.campus)
+        self.other_ngo_user = User.objects.create_user(
+            email="other.ngo@example.com",
+            password="A-valid-demo-passphrase-42",
+            role=User.Role.NGO_PARTNER,
+            is_active=True,
+        )
+        self.other_ngo_profile = NGOProfile.objects.create(
+            user=self.other_ngo_user,
+            organization_name="Second Recovery NGO",
+            contact_name="Second Contact",
+            contact_email="other.ngo@example.com",
+            contact_phone="+91 9000000001",
+            service_cities="Test City",
+            service_locations="North collection area",
+            verification_status=NGOProfile.VerificationStatus.VERIFIED,
+        )
+        self.other_ngo_profile.campuses.add(self.campus)
+        self.client = APIClient(enforce_csrf_checks=True)
+        csrf = self.client.get("/api/auth/csrf/")
+        self.csrf_token = csrf.json()["csrfToken"]
+        self.client.credentials(HTTP_X_CSRFTOKEN=self.csrf_token)
+
+    def authenticate(self, user: User) -> None:
+        self.client.credentials()
+        self.client.force_login(user)
+        csrf = self.client.get("/api/auth/csrf/")
+        self.client.credentials(HTTP_X_CSRFTOKEN=csrf.json()["csrfToken"])
+
+    def create_offer(self) -> SurplusFoodOffer:
+        now = timezone.now()
+        return SurplusFoodOffer.objects.create(
+            campus=self.campus,
+            food_item="Cooked rice",
+            quantity_kg=Decimal("12.500"),
+            prepared_at=now - timedelta(hours=1),
+            available_at=now,
+            collection_deadline=now + timedelta(hours=3),
+            packaging_details="Covered insulated containers",
+            holding_information="Human operator recorded current holding status",
+            status=SurplusFoodOffer.Status.DRAFT,
+            created_by=self.kitchen,
+        )
+
+    def test_ngo_registration_is_inactive_until_admin_approval(self) -> None:
+        response = self.client.post(
+            "/api/auth/ngo/register/",
+            {
+                "name": "Pending Partner",
+                "email": "pending.ngo@example.com",
+                "password": "A-valid-demo-passphrase-42",
+                "organizationName": "Pending Recovery Foundation",
+                "registrationNumber": "REG-100",
+                "contactName": "Partner Contact",
+                "contactEmail": "partner@example.com",
+                "contactPhone": "+91 9000000010",
+                "serviceCities": "Test City",
+                "serviceLocations": "South district",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 202)
+        profile = NGOProfile.objects.get(contact_email="partner@example.com")
+        self.assertFalse(profile.user.is_active)
+        self.assertEqual(profile.verification_status, NGOProfile.VerificationStatus.PENDING)
+        self.authenticate(self.admin)
+        approved = self.client.post(
+            f"/api/v1/ngos/{profile.pk}/approve/",
+            {"campusIds": [self.campus.pk]},
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200)
+        profile.refresh_from_db()
+        profile.user.refresh_from_db()
+        self.assertTrue(profile.user.is_active)
+        self.assertEqual(profile.verification_status, NGOProfile.VerificationStatus.VERIFIED)
+        self.assertIn(self.campus, profile.campuses.all())
+
+    def test_student_cannot_create_or_review_surplus_offers(self) -> None:
+        student = User.objects.create_user(
+            email="recovery.student@example.com",
+            password="A-valid-demo-passphrase-42",
+            campus=self.campus,
+            role=User.Role.STUDENT,
+        )
+        self.authenticate(student)
+        created = self.client.post(
+            "/api/v1/surplus-offers/",
+            {},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 403)
+
+    def test_full_human_safety_claim_schedule_collection_handover_workflow(self) -> None:
+        offer = self.create_offer()
+        self.authenticate(self.kitchen)
+        submitted = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/submit/",
+            {},
+            format="json",
+        )
+        self.assertEqual(submitted.status_code, 200)
+        self.assertEqual(submitted.json()["status"], "PENDING_APPROVAL")
+
+        approved = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/review/",
+            {
+                "food_identified": True,
+                "allergen_information_available": True,
+                "package_integrity_checked": True,
+                "contamination_risk_reviewed": True,
+                "human_reviewer_notes": "Reviewed by authorized campus kitchen staff.",
+                "preparation_information": "Prepared and labeled in the campus kitchen.",
+                "holding_information": "Reviewed through responsible human operator records.",
+                "decision": "APPROVED",
+            },
+            format="json",
+        )
+        self.assertEqual(approved.status_code, 200)
+        self.assertEqual(approved.json()["status"], "AVAILABLE")
+        offer.refresh_from_db()
+        self.assertEqual(offer.safety_review.decision, FoodSafetyReview.Decision.APPROVED)
+
+        self.authenticate(self.ngo_user)
+        claimed = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/claim/",
+            {},
+            format="json",
+        )
+        self.assertEqual(claimed.status_code, 200)
+        self.assertEqual(claimed.json()["status"], "CLAIMED")
+        second_claim = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/claim/",
+            {},
+            format="json",
+        )
+        self.assertEqual(second_claim.status_code, 409)
+
+        scheduled_at = (timezone.now() + timedelta(hours=1)).isoformat()
+        scheduled = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/schedule/",
+            {
+                "collection_scheduled_at": scheduled_at,
+                "collection_contact_name": "Ngo Collection Lead",
+                "collection_contact_phone": "+91 9000000000",
+            },
+            format="json",
+        )
+        self.assertEqual(scheduled.status_code, 200)
+        self.assertEqual(scheduled.json()["status"], "COLLECTION_SCHEDULED")
+        collected = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/collect/",
+            {},
+            format="json",
+        )
+        self.assertEqual(collected.status_code, 200)
+        self.assertEqual(collected.json()["status"], "COLLECTED")
+
+        self.authenticate(self.kitchen)
+        handed = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/handover/",
+            {},
+            format="json",
+        )
+        self.assertEqual(handed.status_code, 200)
+        self.assertEqual(handed.json()["status"], "HANDED_OVER")
+        offer.refresh_from_db()
+        self.assertIsNotNone(offer.claim.collection_confirmed_at)
+        self.assertIsNotNone(offer.claim.handover_confirmed_at)
+        self.assertEqual(offer.status_history.count(), 6)
+
+    def test_rejected_safety_review_rejects_offer_and_cannot_be_claimed(self) -> None:
+        offer = self.create_offer()
+        self.authenticate(self.kitchen)
+        self.client.post(f"/api/v1/surplus-offers/{offer.pk}/submit/", {}, format="json")
+        rejected = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/review/",
+            {
+                "food_identified": True,
+                "allergen_information_available": True,
+                "package_integrity_checked": False,
+                "contamination_risk_reviewed": True,
+                "human_reviewer_notes": "Packaging integrity requires further review.",
+                "preparation_information": "Operator provided preparation records.",
+                "holding_information": "Operator provided holding records.",
+                "decision": "REJECTED",
+            },
+            format="json",
+        )
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(rejected.json()["status"], "REJECTED")
+        self.authenticate(self.ngo_user)
+        claimed = self.client.post(f"/api/v1/surplus-offers/{offer.pk}/claim/", {}, format="json")
+        self.assertEqual(claimed.status_code, 409)
+
+    def test_approval_requires_all_human_safety_checks_for_approved_decision(self) -> None:
+        offer = self.create_offer()
+        self.authenticate(self.kitchen)
+        self.client.post(f"/api/v1/surplus-offers/{offer.pk}/submit/", {}, format="json")
+        response = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/review/",
+            {
+                "food_identified": True,
+                "allergen_information_available": False,
+                "package_integrity_checked": True,
+                "contamination_risk_reviewed": True,
+                "human_reviewer_notes": "Incomplete checklist.",
+                "preparation_information": "Preparation details.",
+                "holding_information": "Holding details.",
+                "decision": "APPROVED",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, SurplusFoodOffer.Status.PENDING_APPROVAL)
+
+    def test_ngos_cannot_claim_offers_from_unassigned_campus(self) -> None:
+        offer = SurplusFoodOffer.objects.create(
+            campus=self.other_campus,
+            food_item="Other campus meal",
+            quantity_kg=Decimal("5.000"),
+            prepared_at=timezone.now() - timedelta(minutes=30),
+            available_at=timezone.now(),
+            collection_deadline=timezone.now() + timedelta(hours=2),
+            status=SurplusFoodOffer.Status.AVAILABLE,
+            created_by=self.admin,
+        )
+        self.authenticate(self.ngo_user)
+        response = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/claim/",
+            {},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_decline_returns_offer_to_available_and_removes_claim(self) -> None:
+        offer = self.create_offer()
+        offer.status = SurplusFoodOffer.Status.AVAILABLE
+        offer.save(update_fields=["status"])
+        self.authenticate(self.ngo_user)
+        self.client.post(f"/api/v1/surplus-offers/{offer.pk}/claim/", {}, format="json")
+        declined = self.client.post(
+            f"/api/v1/surplus-offers/{offer.pk}/decline/",
+            {"note": "Unable to arrange collection."},
+            format="json",
+        )
+        self.assertEqual(declined.status_code, 200)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, SurplusFoodOffer.Status.AVAILABLE)
+        self.assertFalse(hasattr(offer, "claim"))
+
+
+class NGOConcurrentClaimTests(TransactionTestCase):
+    reset_sequences = True
+
+    def tearDown(self) -> None:
+        close_old_connections()
+        connections.close_all()
+        super().tearDown()
+
+    def setUp(self) -> None:
+        self.campus = Campus.objects.create(name="Concurrent Campus", code="concurrent")
+        self.kitchen = User.objects.create_user(
+            email="concurrent.kitchen@example.com",
+            password="A-valid-demo-passphrase-42",
+            campus=self.campus,
+            role=User.Role.KITCHEN_STAFF,
+        )
+        self.users = []
+        for index in range(2):
+            user = User.objects.create_user(
+                email=f"concurrent.ngo{index}@example.com",
+                password="A-valid-demo-passphrase-42",
+                role=User.Role.NGO_PARTNER,
+                is_active=True,
+            )
+            profile = NGOProfile.objects.create(
+                user=user,
+                organization_name=f"Concurrent NGO {index}",
+                contact_name=f"Contact {index}",
+                contact_email=user.email,
+                contact_phone=f"+91 901000000{index}",
+                service_cities="Test City",
+                service_locations="Test area",
+                verification_status=NGOProfile.VerificationStatus.VERIFIED,
+            )
+            profile.campuses.add(self.campus)
+            self.users.append(user)
+        now = timezone.now()
+        self.offer = SurplusFoodOffer.objects.create(
+            campus=self.campus,
+            food_item="Concurrent meal",
+            quantity_kg=Decimal("8.000"),
+            prepared_at=now - timedelta(minutes=20),
+            available_at=now,
+            collection_deadline=now + timedelta(hours=2),
+            status=SurplusFoodOffer.Status.AVAILABLE,
+            created_by=self.kitchen,
+        )
+
+    def test_only_one_ngo_can_claim_the_same_offer_concurrently(self) -> None:
+        barrier = threading.Barrier(2)
+        results = []
+        lock = threading.Lock()
+
+        def claim(index: int) -> None:
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5)
+                with transaction.atomic():
+                    offer = SurplusFoodOffer.objects.select_for_update().get(pk=self.offer.pk)
+                    actor = User.objects.select_related("ngo_profile").get(pk=self.users[index].pk)
+                    try:
+                        services.claim_surplus_offer(offer=offer, actor=actor)
+                        result = "claimed"
+                    except ValidationError:
+                        result = "rejected"
+            except Exception:
+                result = "rejected"
+            finally:
+                close_old_connections()
+                connections.close_all()
+            with lock:
+                results.append((index, result))
+
+        threads = [threading.Thread(target=claim, args=(index,)) for index in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+
+        self.offer.refresh_from_db()
+        result_values = [result for _, result in results]
+        self.assertEqual(result_values.count("claimed"), 1)
+        self.assertEqual(result_values.count("rejected"), 1)
+        self.assertEqual(self.offer.status, SurplusFoodOffer.Status.CLAIMED)
+        winner_index = next(index for index, result in results if result == "claimed")
+        self.assertEqual(self.offer.claim.ngo_profile.user_id, self.users[winner_index].pk)

@@ -13,6 +13,10 @@ from .models import (
     MealIntention,
     MealSession,
     MenuItem,
+    SurplusFoodClaim,
+    SurplusFoodOffer,
+    SurplusFoodStatusHistory,
+    FoodSafetyReview,
 )
 
 
@@ -128,6 +132,138 @@ class MenuItemSerializer(StrictSerializerMixin, serializers.ModelSerializer):
         if duplicate.exists():
             raise serializers.ValidationError("A dish with this name already exists on this campus.")
         return value
+
+
+class SurplusFoodOfferSerializer(StrictSerializerMixin, serializers.ModelSerializer):
+    campus_id = serializers.IntegerField(read_only=True)
+    quantity_kg = serializers.DecimalField(max_digits=12, decimal_places=3, min_value=Decimal("0.001"))
+    prepared_at = AwareDateTimeField()
+    available_at = AwareDateTimeField()
+    collection_deadline = AwareDateTimeField()
+
+    class Meta:
+        model = SurplusFoodOffer
+        fields = [
+            "id",
+            "campus_id",
+            "meal_session",
+            "menu_item",
+            "food_item",
+            "quantity_kg",
+            "prepared_at",
+            "available_at",
+            "collection_deadline",
+            "packaging_details",
+            "holding_information",
+            "status",
+            "created_at",
+            "updated_at",
+        ]
+        read_only_fields = [
+            "id",
+            "campus_id",
+            "status",
+            "created_at",
+            "updated_at",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = self.context.get("request")
+        if request:
+            campus_id = request.user.campus_id
+            self.fields["meal_session"].queryset = MealSession.objects.filter(campus_id=campus_id)
+            self.fields["menu_item"].queryset = MenuItem.objects.filter(campus_id=campus_id)
+
+    def validate(self, attrs):
+        prepared_at = attrs.get("prepared_at", getattr(self.instance, "prepared_at", None))
+        available_at = attrs.get("available_at", getattr(self.instance, "available_at", None))
+        deadline = attrs.get("collection_deadline", getattr(self.instance, "collection_deadline", None))
+        if prepared_at and available_at and prepared_at > available_at:
+            raise serializers.ValidationError({"prepared_at": "Preparation time cannot be after availability."})
+        if available_at and deadline and deadline < available_at:
+            raise serializers.ValidationError({"collection_deadline": "Deadline cannot be before availability."})
+        if deadline and deadline <= timezone.now():
+            raise serializers.ValidationError({"collection_deadline": "Deadline must be in the future."})
+        return attrs
+
+
+class FoodSafetyReviewSerializer(StrictSerializerMixin, serializers.ModelSerializer):
+    reviewed_at = serializers.DateTimeField(read_only=True)
+
+    class Meta:
+        model = FoodSafetyReview
+        fields = [
+            "id",
+            "food_identified",
+            "allergen_information_available",
+            "package_integrity_checked",
+            "contamination_risk_reviewed",
+            "human_reviewer_notes",
+            "preparation_information",
+            "holding_information",
+            "decision",
+            "reviewed_at",
+        ]
+        read_only_fields = ["id", "reviewed_at"]
+
+    def validate(self, attrs):
+        decision = attrs.get("decision", getattr(self.instance, "decision", None))
+        if decision == FoodSafetyReview.Decision.APPROVED:
+            required = [
+                "food_identified",
+                "allergen_information_available",
+                "package_integrity_checked",
+                "contamination_risk_reviewed",
+            ]
+            for field in required:
+                if not attrs.get(field, getattr(self.instance, field, False)):
+                    raise serializers.ValidationError(
+                        {field: "This check must be confirmed before human approval."}
+                    )
+        return attrs
+
+
+class CollectionScheduleSerializer(StrictSerializerMixin, serializers.Serializer):
+    collection_scheduled_at = AwareDateTimeField()
+    collection_contact_name = serializers.CharField(max_length=150)
+    collection_contact_phone = serializers.CharField(max_length=40)
+
+
+class SurplusFoodClaimSerializer(serializers.ModelSerializer):
+    ngoOrganizationName = serializers.CharField(source="ngo_profile.organization_name", read_only=True)
+    claimedAt = serializers.DateTimeField(source="claimed_at", read_only=True)
+    collectionScheduledAt = serializers.DateTimeField(source="collection_scheduled_at", read_only=True)
+    collectionContactName = serializers.CharField(source="collection_contact_name", read_only=True)
+    collectionContactPhone = serializers.CharField(source="collection_contact_phone", read_only=True)
+    collectionConfirmedAt = serializers.DateTimeField(source="collection_confirmed_at", read_only=True)
+    handoverConfirmedAt = serializers.DateTimeField(source="handover_confirmed_at", read_only=True)
+
+    class Meta:
+        model = SurplusFoodClaim
+        fields = [
+            "id",
+            "ngoOrganizationName",
+            "claimedAt",
+            "collectionScheduledAt",
+            "collectionContactName",
+            "collectionContactPhone",
+            "collectionConfirmedAt",
+            "handoverConfirmedAt",
+        ]
+
+
+class SurplusFoodStatusHistorySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = SurplusFoodStatusHistory
+        fields = [
+            "id",
+            "previous_status",
+            "new_status",
+            "actor",
+            "note",
+            "created_at",
+        ]
 
 
 class KitchenRecordSerializer(StrictSerializerMixin, serializers.ModelSerializer):
